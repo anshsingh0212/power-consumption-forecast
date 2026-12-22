@@ -52,6 +52,19 @@ def test_full_pipeline_runs(forecast):
     metrics = json.loads((workdir / "outputs" / "all_model_metrics.json").read_text())
     assert len(metrics) == 3
     for results in metrics.values():
-        assert len(results) == 6
+        assert len(results) == 7
+        assert {r["model"] for r in results} >= {"SARIMAX", "XGBoost", "Ridge Regression"}
         assert all(np.isfinite(r["MAE"]) for r in results)
+        assert all(np.isfinite(r["CV_MAE"]) for r in results if r["model"] != "SARIMAX")
     assert len(list((workdir / "outputs").glob("decomposition_*.png"))) == 3
+
+
+def test_weather_drives_load(forecast):
+    """Hot days use more energy: cooling load is built into the generator."""
+    mod, workdir = forecast
+    with pytest.MonkeyPatch.context() as mp:
+        mp.chdir(workdir)
+        (workdir / "data").mkdir(exist_ok=True)
+        df = mod.generate_feeder_data(n_days=365)
+    for _, g in df.groupby("feeder_id"):
+        assert g["energy_mwh"].corr(g["temp_c"]) > 0.1
