@@ -42,7 +42,7 @@ Each row also carries `temp_c`, `humidity_pct` and an `is_holiday` flag. The dat
 | Cyclical encoding | `month_sin`, `month_cos`, `dow_sin`, `dow_cos` |
 | Weather | `temp_c`, `humidity_pct` |
 | Lags | `lag_1`, `lag_2`, `lag_7`, `lag_14`, `lag_28` (days) |
-| Rolling statistics | `roll_mean_7`, `roll_mean_14`, `roll_mean_30`, `roll_std_7`, `roll_std_30` |
+| Rolling statistics | `roll_mean_7`, `roll_mean_14`, `roll_mean_30`, `roll_std_7`, `roll_std_30`, calculated over the days *before* the forecast day |
 
 ---
 
@@ -60,6 +60,18 @@ Each feeder is modelled separately. The first 80% of days are used for training 
 | 6 | XGBoost | 300 trees, depth 6, learning rate 0.05 |
 
 Every model is scored on **MAE, RMSE, R² and MAPE**, and the results are saved per feeder.
+
+### 📊 Results
+
+Test-period MAPE from a run of the current code (lower is better):
+
+| Feeder | Baseline (last week) | Ridge Regression | XGBoost |
+|---|---|---|---|
+| Residential | 6.19% | **4.34%** | 6.91% |
+| Commercial | 6.20% | **4.10%** | 5.11% |
+| Industrial | 4.19% | **3.16%** | 3.58% |
+
+Ridge regression beats the same-day-last-week baseline on every feeder. The tree models gain little on one year of smooth synthetic data, and XGBoost does worse than the baseline on the residential feeder. Full MAE, RMSE, R² and MAPE for all six models are written to `outputs/all_model_metrics.json`.
 
 The pipeline also runs an additive **seasonal decomposition** (statsmodels, 7-day period) to separate each feeder's trend, weekly pattern and residual.
 
@@ -80,8 +92,8 @@ The pipeline also runs an additive **seasonal decomposition** (statsmodels, 7-da
 git clone https://github.com/anshsingh0212/power-consumption-forecast.git
 cd power-consumption-forecast
 
-# 2. Install dependencies (pandas 2.x, see note below)
-pip install -r requirements.txt "pandas<3"
+# 2. Install dependencies
+pip install -r requirements.txt
 
 # 3. Run the full pipeline: data generation, decomposition, models, charts
 python src/forecast.py
@@ -89,7 +101,14 @@ python src/forecast.py
 
 Run the script from the repository root, because it uses relative paths. The data is seeded, so every run produces the same numbers.
 
-> **pandas version:** the decomposition step uses `fillna(method="ffill")`, which pandas 3.0 removed. Install pandas 2.x as shown until that call is updated to `.ffill()`.
+### 🧪 Tests
+
+```bash
+pip install pytest
+pytest
+```
+
+The tests check that no feature uses the energy of the day being forecast, and run the whole pipeline in a temporary folder.
 
 **Configuration:** no environment variables are needed. Feeder parameters are in `generate_feeder_data()`, and the number of days is set in `main()`.
 
@@ -114,6 +133,8 @@ Run the script from the repository root, because it uses relative paths. The dat
 power-consumption-forecast/
 ├── src/
 │   └── forecast.py      # data generation, features, models, decomposition, charts
+├── tests/
+│   └── test_forecast.py # leakage check and end-to-end run (pytest)
 ├── requirements.txt
 └── README.md
 ```
@@ -122,12 +143,11 @@ power-consumption-forecast/
 
 ## 🧭 Limitations and next steps
 
-- **Rolling features include the day being forecast.** `roll_mean_*` and `roll_std_*` are calculated over a window that ends on the target day, so the models partly see the answer. Shifting the window by one day would make the scores reflect a true day-ahead forecast.
 - **Weather is not linked to load.** Temperature and humidity are generated separately from consumption, so they add little signal here. With real data, weather is usually one of the strongest drivers.
 - **SARIMA is imported but not yet used.** Adding it, or Prophet, would give a classical time-series model to compare against the machine-learning models.
 - **One train/test split per feeder.** `TimeSeriesSplit` cross-validation would give more reliable scores.
 
-Planned: fix the leakage above, add a SARIMA baseline, support pandas 3, and add tests.
+Planned: add a SARIMA baseline, link weather to load in the generator, and evaluate with rolling time-series cross-validation.
 
 ---
 

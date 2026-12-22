@@ -59,7 +59,7 @@ def generate_feeder_data(n_days: int = 365) -> pd.DataFrame:
             # Long-term trend
             trend = p["trend"] * i
             # Seasonal: summer peak (India: April–June hot, Jan cool)
-            seasonal = p["seasonal_amp"] * np.sin(2 * np.pi * (d.dayofyear - 80) / 365)
+            seasonal = p["seasonal_amp"] * np.sin(2 * np.pi * (d.day_of_year - 80) / 365)
             # Weekly pattern
             weekly = -p["base"] * 0.12 if d.weekday() >= 5 else 0
             if feeder == "F-01_Residential":
@@ -75,9 +75,9 @@ def generate_feeder_data(n_days: int = 365) -> pd.DataFrame:
                 "date"         : d,
                 "feeder_id"    : feeder,
                 "energy_mwh"   : round(energy / 1000, 4),   # Convert kWh → MWh
-                "temp_c"       : round(15 + 15 * np.sin(2 * np.pi * (d.dayofyear - 30) / 365)
+                "temp_c"       : round(15 + 15 * np.sin(2 * np.pi * (d.day_of_year - 30) / 365)
                                        + np.random.normal(0, 2), 1),
-                "humidity_pct" : round(60 + 20 * np.sin(2 * np.pi * d.dayofyear / 365)
+                "humidity_pct" : round(60 + 20 * np.sin(2 * np.pi * d.day_of_year / 365)
                                        + np.random.normal(0, 5), 1),
                 "is_holiday"   : int(np.random.rand() < 0.025),
             })
@@ -97,9 +97,9 @@ def create_features(df: pd.DataFrame) -> pd.DataFrame:
     grp = df.groupby("feeder_id")["energy_mwh"]
 
     # Calendar
-    df["day_of_week"]  = df["date"].dt.dayofweek
+    df["day_of_week"]  = df["date"].dt.day_of_week
     df["month"]        = df["date"].dt.month
-    df["day_of_year"]  = df["date"].dt.dayofyear
+    df["day_of_year"]  = df["date"].dt.day_of_year
     df["week_of_year"] = df["date"].dt.isocalendar().week.astype(int)
     df["is_weekend"]   = (df["day_of_week"] >= 5).astype(int)
     df["quarter"]      = df["date"].dt.quarter
@@ -108,10 +108,11 @@ def create_features(df: pd.DataFrame) -> pd.DataFrame:
     for lag in [1, 2, 3, 7, 14, 28]:
         df[f"lag_{lag}"] = grp.transform(lambda x: x.shift(lag))
 
-    # Rolling statistics
+    # Rolling statistics over the PREVIOUS `window` days (shift(1) keeps the
+    # target day out of its own features, so the models can't see the answer)
     for window in [7, 14, 30]:
-        df[f"roll_mean_{window}"] = grp.transform(lambda x: x.rolling(window, min_periods=1).mean())
-        df[f"roll_std_{window}"]  = grp.transform(lambda x: x.rolling(window, min_periods=1).std().fillna(0))
+        df[f"roll_mean_{window}"] = grp.transform(lambda x: x.shift(1).rolling(window, min_periods=1).mean())
+        df[f"roll_std_{window}"]  = grp.transform(lambda x: x.shift(1).rolling(window, min_periods=1).std().fillna(0))
 
     # Cyclical encoding (avoids ordinality issues with sin/cos)
     df["month_sin"]  = np.sin(2 * np.pi * df["month"] / 12)
@@ -215,7 +216,7 @@ def train_and_evaluate(df: pd.DataFrame, feeder: str) -> pd.DataFrame:
 
 def decompose_and_plot(df: pd.DataFrame, feeder: str):
     fdata = df[df["feeder_id"] == feeder].set_index("date")["energy_mwh"].asfreq("D")
-    fdata = fdata.fillna(method="ffill")
+    fdata = fdata.ffill()
 
     decomp = seasonal_decompose(fdata, model="additive", period=7)
 
