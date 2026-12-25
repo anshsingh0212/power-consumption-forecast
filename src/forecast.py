@@ -108,10 +108,10 @@ def create_features(df: pd.DataFrame) -> pd.DataFrame:
     for lag in [1, 2, 3, 7, 14, 28]:
         df[f"lag_{lag}"] = grp.transform(lambda x: x.shift(lag))
 
-    # Rolling statistics
+    # Rolling statistics (shifted so the day being predicted is never included)
     for window in [7, 14, 30]:
-        df[f"roll_mean_{window}"] = grp.transform(lambda x: x.rolling(window, min_periods=1).mean())
-        df[f"roll_std_{window}"]  = grp.transform(lambda x: x.rolling(window, min_periods=1).std().fillna(0))
+        df[f"roll_mean_{window}"] = grp.transform(lambda x: x.shift(1).rolling(window, min_periods=1).mean())
+        df[f"roll_std_{window}"]  = grp.transform(lambda x: x.shift(1).rolling(window, min_periods=1).std().fillna(0))
 
     # Cyclical encoding (avoids ordinality issues with sin/cos)
     df["month_sin"]  = np.sin(2 * np.pi * df["month"] / 12)
@@ -203,6 +203,11 @@ def train_and_evaluate(df: pd.DataFrame, feeder: str) -> pd.DataFrame:
     xgb_pred = xgb.predict(X_test)
     results.append(evaluate_model("XGBoost", y_test, xgb_pred))
 
+    # 7. SARIMA: fit on train, then one-day-ahead forecasts over the test period
+    sarima = SARIMAX(y_train.values, order=(1, 1, 1), seasonal_order=(0, 1, 1, 7)).fit(disp=False)
+    sarima_pred = sarima.append(y_test.values, refit=False).fittedvalues[-len(y_test):]
+    results.append(evaluate_model("SARIMA", y_test, sarima_pred))
+
     results_df = pd.DataFrame(results)
     results_df.to_csv(f"outputs/model_comparison_{feeder.replace(' ','_')}.csv", index=False)
 
@@ -215,7 +220,7 @@ def train_and_evaluate(df: pd.DataFrame, feeder: str) -> pd.DataFrame:
 
 def decompose_and_plot(df: pd.DataFrame, feeder: str):
     fdata = df[df["feeder_id"] == feeder].set_index("date")["energy_mwh"].asfreq("D")
-    fdata = fdata.fillna(method="ffill")
+    fdata = fdata.ffill()
 
     decomp = seasonal_decompose(fdata, model="additive", period=7)
 
