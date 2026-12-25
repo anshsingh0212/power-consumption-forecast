@@ -122,7 +122,7 @@ The largest misses are the random outage days, which no model can see coming.
 
 ---
 
-## ▶️ Run it yourself
+## 🚀 Run it yourself
 
 ```bash
 git clone https://github.com/anshsingh0212/power-consumption-forecast.git
@@ -159,7 +159,7 @@ power-consumption-forecast/
 
 ---
 
-## ⚠️ Limitations
+## 🚧 Limitations
 
 - **The rolling features include the day being predicted**, which leaks part of the answer.
   With the windows shifted back one day, the best MAPE becomes 4.34% (residential), 4.10%
