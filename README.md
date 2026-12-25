@@ -1,10 +1,10 @@
 # 📈 Power Consumption Forecasting
 
 > Predicting **daily energy demand on three distribution feeders** (residential, commercial
-> and industrial) and testing whether ML models beat a simple "same as last week" guess.
+> and industrial) and testing whether statistical and ML models beat a simple "same as last week" guess.
 
 ![Python](https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white)
-![pandas](https://img.shields.io/badge/pandas-2.x-150458?style=flat&logo=pandas&logoColor=white)
+![pandas](https://img.shields.io/badge/pandas-150458?style=flat&logo=pandas&logoColor=white)
 ![scikit-learn](https://img.shields.io/badge/scikit--learn-F7931E?style=flat&logo=scikit-learn&logoColor=white)
 ![XGBoost](https://img.shields.io/badge/XGBoost-006ACC?style=flat)
 ![statsmodels](https://img.shields.io/badge/statsmodels-3F4F75?style=flat)
@@ -31,7 +31,7 @@ and plan the network. This project:
 
 1. **Generates** a year of daily energy data for three feeders.
 2. **Decomposes** each series into trend, weekly pattern and noise.
-3. **Trains** five models per feeder and compares them with a naive baseline.
+3. **Trains** six models per feeder and compares them with a naive baseline.
 4. **Reports** metrics, forecasts and charts for each feeder.
 
 ---
@@ -43,15 +43,16 @@ Average error (MAPE, lower is better) on the last 73 days of the year:
 | Model | Residential | Commercial | Industrial |
 |---|--:|--:|--:|
 | Baseline (same day last week) | 6.19% | 6.20% | 4.19% |
-| Linear Regression | 3.68% | **4.07%** | 2.84% |
-| Ridge Regression | **3.62%** | 4.12% | 2.78% |
-| Random Forest | 3.76% | 4.55% | 2.84% |
-| Gradient Boosting | 5.06% | 5.20% | 3.03% |
-| XGBoost | 4.44% | 4.40% | **2.77%** |
+| Linear Regression | 4.38% | 4.16% | 3.16% |
+| Ridge Regression | 4.34% | **4.10%** | 3.16% |
+| Random Forest | 5.78% | 5.11% | 3.85% |
+| Gradient Boosting | 5.81% | 5.09% | 4.52% |
+| XGBoost | 6.91% | 5.11% | 3.58% |
+| SARIMA | **4.21%** | 4.23% | **3.13%** |
 
-Every model beats the baseline, and simple linear models match or beat the tree ensembles
-on two of the three feeders. These scores are somewhat optimistic; see
-[Limitations](#-limitations).
+**The simpler models win.** SARIMA and the linear models beat the baseline and every tree
+ensemble on all three feeders. XGBoost on the residential feeder and Gradient Boosting on
+the industrial one do worse than the baseline.
 
 ![All feeders](assets/all_feeders_overview.png)
 
@@ -64,7 +65,7 @@ flowchart LR
     A[Generate feeder data<br/>3 feeders × 365 days] --> B[Weekly decomposition]
     A --> C[Feature engineering<br/>calendar · lag · rolling]
     C --> D{Split by time<br/>first 80% / last 20%}
-    D -->|train| E[5 models + baseline]
+    D -->|train| E[6 models + baseline]
     D -->|test| F[MAE · RMSE · R² · MAPE]
     E --> F
     F --> G[Charts, CSV, JSON]
@@ -98,11 +99,14 @@ flowchart LR
 | Calendar | Day of week, month, day of year, week, quarter, weekend and holiday flags |
 | Cyclical | Sine and cosine of month and weekday, so December sits next to January |
 | Lag | Energy 1, 2, 7, 14 and 28 days earlier |
-| Rolling | 7, 14 and 30-day mean; 7 and 30-day standard deviation |
+| Rolling | 7, 14 and 30-day mean; 7 and 30-day standard deviation, all ending the day before |
 | Weather | Temperature, humidity |
 
 The split is by date, not random, so the models are always tested on days after the ones
-they were trained on.
+they were trained on. Every forecast is one day ahead.
+
+SARIMA uses none of these features, only the energy series itself, with order (1,1,1) and a
+weekly seasonal order of (0,1,1,7).
 
 ---
 
@@ -112,11 +116,14 @@ Best model for each feeder, by MAPE:
 
 | Feeder | Best model | MAE (MWh) | RMSE (MWh) | R² |
 |---|---|--:|--:|--:|
-| Residential | Ridge Regression | 0.031 | 0.043 | 0.37 |
-| Commercial | Linear Regression | 0.089 | 0.118 | 0.51 |
-| Industrial | XGBoost | 0.217 | 0.321 | 0.68 |
+| Residential | SARIMA | 0.036 | 0.051 | 0.09 |
+| Commercial | Ridge Regression | 0.091 | 0.122 | 0.48 |
+| Industrial | SARIMA | 0.248 | 0.358 | 0.60 |
 
-The largest misses are the random outage days, which no model can see coming.
+R² is low on the residential feeder because its day-to-day changes are mostly random noise.
+The largest misses are the random outage days, which no model can see coming. The tree
+ensembles likely struggle because training stops in mid-October, so they have never seen a
+November or December.
 
 ![Industrial feeder forecast](assets/forecast_F-03.png)
 
@@ -127,12 +134,10 @@ The largest misses are the random outage days, which no model can see coming.
 ```bash
 git clone https://github.com/anshsingh0212/power-consumption-forecast.git
 cd power-consumption-forecast
-pip install -r requirements.txt "pandas<3"
+pip install -r requirements.txt
 
 python src/forecast.py    # about 15 seconds
 ```
-
-`pandas<3` matters: the script uses `fillna(method=...)`, which pandas 3 removed.
 
 The run creates, in `outputs/`:
 
@@ -161,13 +166,9 @@ power-consumption-forecast/
 
 ## 🚧 Limitations
 
-- **The rolling features include the day being predicted**, which leaks part of the answer.
-  With the windows shifted back one day, the best MAPE becomes 4.34% (residential), 4.10%
-  (commercial) and 3.16% (industrial). Linear models then win on all three feeders, and
-  XGBoost does worse than the baseline on the residential one.
+- **Only one year of data.** No model sees a full seasonal cycle in training.
 - **Weather is the same day's actual value.** A live forecast would need predicted weather.
 - **The data is synthetic**, and its weather and holiday columns do not influence demand.
-- **SARIMA is not implemented yet.** It is imported and mentioned in the script, but not trained.
 
 ---
 
